@@ -47,3 +47,6 @@ google-generativeai
 langchain-huggingface
 transformers
 huggingface-hub
+pytest==8.2.0
+pytest-cov==5.0.0
+flake8==7.0.0

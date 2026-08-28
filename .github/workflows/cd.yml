@@ -1,0 +1,141 @@
+# Build the backend and frontend images and push them to Amazon ECR.
+#
+# Deliberately a separate workflow from ci.yml. CI runs on every branch and PR and
+# pushes nothing; this runs only once a change has landed on main. With 5 devs that is
+# the difference between a handful of images a week and hundreds nobody deploys.
+#
+# This does NOT re-run lint or tests. Branch protection (Phase 8) requires the CI
+# checks to pass before a PR can merge, so anything reaching main has already been
+# tested on exactly this tree. Duplicating a 30-minute torch/pyspark job here would buy
+# nothing. If protection is ever turned off, add `needs:` on a test job instead.
+#
+# Required repository configuration (Settings -> Secrets and variables -> Actions):
+#   secret  AWS_ROLE_ARN              arn:aws:iam::<acct>:role/github-actions-intellidq
+#   var     AWS_REGION                e.g. ap-south-1
+#   var     ECR_BACKEND_REPOSITORY    e.g. intellidq-backend
+#   var     ECR_FRONTEND_REPOSITORY   e.g. intellidq-frontend
+#
+# AWS-side prerequisites - see docs/ecr-setup.md for the exact commands:
+#   - both ECR repositories exist (this workflow does not create them)
+#   - an IAM role trusted to GitHub's OIDC provider, scoped to
+#     repo:Aakarsh183/IntelliDQ:ref:refs/heads/main
+name: CD
+
+on:
+  push:
+    branches:
+      - main
+  # Lets you re-push an image without an empty commit, e.g. after fixing an IAM policy.
+  workflow_dispatch:
+
+# Unlike CI, this does not cancel in-progress runs: a half-uploaded set of image layers
+# is a worse outcome than paying for a superseded build. Queue them instead.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# id-token is what makes OIDC work - without it configure-aws-credentials cannot mint a
+# token and falls back to looking for static keys. contents:read is the default that
+# declaring any permissions block would otherwise revoke.
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # Two jobs rather than two steps in one job: the images share no build cache and the
+  # backend takes minutes longer, so running them in parallel halves wall-clock time.
+  backend:
+    name: backend -> ECR
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          # Shows up in CloudTrail, so an unexpected push is traceable to a run.
+          role-session-name: gha-intellidq-backend-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # The SHA tag is the one to deploy - it maps to an exact commit, which is what
+          # you need during an incident. `latest` is a convenience for local pulls only;
+          # never pin a deployment to it.
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_BACKEND_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_BACKEND_REPOSITORY }}:latest
+          # Note this does NOT inherit the cache ci.yml built on the PR branch: Actions
+          # caches are readable only from the same ref or the default branch, and CI never
+          # runs on main (branches-ignore). So the first CD run is a cold ~10-15 min build
+          # and later ones hit this cache. Left on because that payoff is per-merge.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Buildx defaults to attaching provenance, which turns the push into a
+          # multi-manifest image index. ECS, Lambda and older ECR consumers reject those
+          # ("image manifest not supported"). Off = a plain single-platform image.
+          provenance: false
+
+      - name: Summarise pushed image
+        run: |
+          echo "### Backend image pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.ecr.outputs.registry }}/${{ vars.ECR_BACKEND_REPOSITORY }}:${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    name: frontend -> ECR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-intellidq-frontend-${{ github.run_id }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Context is ./dq-app, matching the frontend Dockerfile's own build instructions -
+      # it COPYs package.json from the context root, so building from the repo root fails.
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./dq-app
+          file: ./dq-app/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_FRONTEND_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_FRONTEND_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+      - name: Summarise pushed image
+        run: |
+          echo "### Frontend image pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.ecr.outputs.registry }}/${{ vars.ECR_FRONTEND_REPOSITORY }}:${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

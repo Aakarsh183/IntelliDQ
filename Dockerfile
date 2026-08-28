@@ -14,7 +14,8 @@
 FROM python:3.11-slim-bookworm AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_TRUSTED_HOST="download.pytorch.org download-r2.pytorch.org pypi.org files.pythonhosted.org"
 
 # Everything installs into a venv that the runtime stage copies wholesale, so pip's
 # metadata and any transient build tooling never reach the final image.
@@ -28,9 +29,14 @@ COPY backend/requirements.txt /tmp/requirements.txt
 # uses a GPU - install the CPU wheel first so the resolver sees torch as satisfied.
 #
 # If you later pin versions into backend/requirements.lock.txt, install that here instead.
-RUN pip install --upgrade pip \
- && pip install --index-url https://download.pytorch.org/whl/cpu torch \
- && pip install -r /tmp/requirements.txt
+RUN pip install --trusted-host download.pytorch.org \
+        --trusted-host download-r2.pytorch.org \
+        --trusted-host files.pythonhosted.org \
+        --trusted-host pypi.org \
+        --index-url https://download.pytorch.org/whl/cpu torch \
+ && pip install --trusted-host files.pythonhosted.org \
+        --trusted-host pypi.org \
+        -r /tmp/requirements.txt
 
 ########################  runtime  ########################
 FROM python:3.11-slim-bookworm AS runtime
