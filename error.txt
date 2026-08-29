@@ -46,8 +46,9 @@ Run 'docker buildx build --help' for more information
 Commo issues in docker 
 ERROR: failed to build: failed to solve: process "/bin/sh -c pip install --upgrade pip  && pip install --trusted-host download.pytorch.org         --trusted-host files.pythonhosted.org         --trusted-host pypi.org         --index-url https://download.pytorch.org/whl/cpu torch  && pip install --trusted-host files.pythonhosted.org         --trusted-host pypi.org         -r /tmp/requirements.txt" did not complete successfully: exit code: 1
 
+*****************How to setup Intelli DQ**************************
 
-create an vertual envoirment and install all the requirements dependencies 
+Create an vertual envoirment and install all the requirements dependencies 
 
 install docker in your local machine to build the docker images
 need to install node packages
@@ -57,34 +58,40 @@ WSL is an windows subsystem for linux
 
 create docker.dev(dockerfile) file and docker-commposer.yml
 Build docker in local system:
-docker build -f dockerfilename -t newimagename:latest
-check docker images in local : docker images
+1.) Start first Docker engine(docker app in local)
+2.) docker build -f dockerfilename -t newimagename:latest
+3.) check docker images in local : docker images
 
 AWS:
-install AWS CLI
-powershell: winget install Amazon.AWSCLI
+#install AWS CLI
+powershell:run this cmd--> winget install Amazon.AWSCLI
 
-terminal: AWS Configure
+#terminal: 
+  cmd:/ AWS configure
           access key (IAM)
           Secret key (IAM)
           region name
 
-
-create docker image to push on the ECR 
-create an docker image(# Tag) using ECR url: 
-      docker tag intellidq_app Repository URL(ECR)
-
-now check the docker image: docker images
-it will show all docker images for local and for ECR
-
-Add IAM policy:
+#Add IAM policy:
 AmazonEC2ContainerRegistryPowerUser
 AWSAppRunnerServicePolicyForECRAccess
 
+create docker image to push on the ECR:
+---------------------------------------- 
+#Create an docker image(# Tag) using ECR url: 
+      cmd:/ docker tag intellidq_app (Repository-URL(ECR))
+      (above images created in local docker repository) 
 
-connection VS code Editor termional to ECR
-aws ecr get-login-password --region us-east-1 | docker login --username aws --password-stdin 876379899159.dkr.ecr.us-east-1.amazonaws.com/intellidq(ECR URL)
+#Now check the docker image: 
+cmd:/ docker images
+it will show all docker images for local and for ECR
 
-Push the docker images(#Push) into ECR manualy which image you want to push:
-docker push 123456789012.dkr.ecr.ap-south-1.amazonaws.com/my-app:latest
+
+
+
+#connection VS code Editor termional to ECR
+cmd:/ aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 876379899159.dkr.ecr.us-east-1.amazonaws.com 
+
+#Push the docker images(#Push) into ECR manualy which image you want to push:
+cmd:/ docker push 123456789012.dkr.ecr.ap-south-1.amazonaws.com/my-app:latest
 
